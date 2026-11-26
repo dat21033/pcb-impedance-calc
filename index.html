@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PCB Impedance Calculator — High-Speed Microstrip CAD</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Engineering Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge" aria-hidden="true">Z₀</div>
+        <div>
+          <h1 class="brand-title">PCB Impedance Calculator</h1>
+          <p class="brand-subtitle">High-Speed Microstrip Solver · Hammerstad-Jensen (1980) &amp; Kirschning-Jansen (1984)</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="segmented-control" role="group" aria-label="Đơn vị kích thước">
+          <button type="button" class="seg-btn" id="unit-mm-btn" data-unit="mm" aria-pressed="true">mm</button>
+          <button type="button" class="seg-btn" id="unit-mil-btn" data-unit="mil" aria-pressed="false">mil</button>
+        </div>
+
+        <button type="button" class="btn btn-secondary" id="reset-btn" title="Khôi phục cấu hình mặc định">
+          Reset
+        </button>
+
+        <button type="button" class="btn btn-primary" id="copy-rule-btn" title="Sao chép thông số thiết kế cho Altium / Schematic">
+          <span class="btn-icon" aria-hidden="true">⎘</span>
+          <span id="copy-rule-label">Copy Design Rule</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main 2-Column CAD Workspace -->
+    <main class="workspace">
+      <!-- Left Column: Controls & Geometry -->
+      <aside class="controls-panel" aria-label="Thông số thiết kế">
+        <!-- Structure & Solver Mode -->
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">Cấu trúc &amp; Chế độ giải</h2>
+            <span class="badge badge-muted" id="solver-badge">Forward Mode</span>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Cấu trúc đường truyền</label>
+            <div class="segmented-control full-width" role="group" aria-label="Cấu trúc đường truyền">
+              <button type="button" class="seg-btn" id="mode-single-btn" data-mode="single" aria-pressed="true">
+                Single-Ended
+              </button>
+              <button type="button" class="seg-btn" id="mode-diff-btn" data-mode="diff" aria-pressed="false">
+                Differential Pair
+              </button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Chiều tính toán</label>
+            <div class="segmented-control full-width" role="group" aria-label="Chiều tính toán">
+              <button type="button" class="seg-btn" id="solver-forward-btn" data-solver="forward" aria-pressed="true">
+                Forward (W → Z)
+              </button>
+              <button type="button" class="seg-btn" id="solver-synthesis-btn" data-solver="synthesis" aria-pressed="false">
+                Synthesis (Z → W)
+              </button>
+            </div>
+          </div>
+
+          <!-- Target Impedance Presets & Reverse Input -->
+          <div class="target-box">
+            <div class="target-header">
+              <span class="field-label">Mục tiêu trở kháng (Target &amp; ±10% Band)</span>
+              <span class="mono-hint" id="target-mode-hint">SE / Diff</span>
+            </div>
+
+            <div class="preset-chips" id="target-presets" role="group" aria-label="Mục tiêu trở kháng chuẩn">
+              <!-- Populated by app.js from presets.js -->
+            </div>
+
+            <div class="target-input-row">
+              <div class="input-with-unit">
+                <input
+                  type="text"
+                  inputmode="decimal"
+                  id="input-targetZ"
+                  class="num-input"
+                  aria-label="Giá trị trở kháng mục tiêu (Ohm)"
+                />
+                <span class="unit-tag">Ω</span>
+              </div>
+              <button type="button" class="btn btn-accent" id="solve-now-btn" title="Giải ngược độ rộng dây W bằng Bisection">
+                Solve W
+              </button>
+            </div>
+
+            <div class="solver-status" id="solver-status" aria-live="polite"></div>
+          </div>
+        </section>
+
+        <!-- 4-Layer Stackup Presets -->
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">Stackup 4 lớp (Prepreg &amp; Copper)</h2>
+            <span class="badge" id="preset-status-badge">JLC04161H-3313 (1oz)</span>
+          </div>
+
+          <div class="field-group">
+            <label for="stackup-select" class="field-label">Chọn Preset Stackup</label>
+            <select id="stackup-select" class="select-input">
+              <!-- Populated by app.js from presets.js -->
+            </select>
+            <p class="field-desc" id="stackup-desc"></p>
+          </div>
+        </section>
+
+        <!-- Geometry Sliders & Inputs -->
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">Hình học mặt cắt ngang</h2>
+            <span class="badge badge-muted mono" id="unit-indicator">Đơn vị: mm</span>
+          </div>
+
+          <!-- Trace Width W -->
+          <div class="param-row" id="row-width">
+            <div class="param-head">
+              <label for="input-width" class="param-label">
+                <span class="sym">W</span> Độ rộng dây (Trace Width)
+              </label>
+              <div class="param-sub-readout">
+                <span class="badge badge-accent hidden" id="auto-w-badge">Auto-solved</span>
+                <span class="secondary-unit mono" id="alt-width">6.69 mil</span>
+              </div>
+            </div>
+            <div class="param-controls">
+              <input type="range" id="slider-width" class="range-slider" />
+              <div class="input-with-unit compact">
+                <input type="text" inputmode="decimal" id="input-width" class="num-input" />
+                <span class="unit-tag unit-dynamic">mm</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Trace Spacing S -->
+          <div class="param-row" id="row-spacing">
+            <div class="param-head">
+              <label for="input-spacing" class="param-label">
+                <span class="sym">S</span> Khoảng cách khe (Pair Spacing)
+              </label>
+              <div class="param-sub-readout">
+                <span class="badge badge-muted" id="spacing-disabled-tag">Diff only</span>
+                <span class="secondary-unit mono" id="alt-spacing">5.91 mil</span>
+              </div>
+            </div>
+            <div class="param-controls">
+              <input type="range" id="slider-spacing" class="range-slider" />
+              <div class="input-with-unit compact">
+                <input type="text" inputmode="decimal" id="input-spacing" class="num-input" />
+                <span class="unit-tag unit-dynamic">mm</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Dielectric Height H -->
+          <div class="param-row">
+            <div class="param-head">
+              <label for="input-height" class="param-label">
+                <span class="sym">H</span> Chiều dày điện môi (Prepreg)
+              </label>
+              <span class="secondary-unit mono" id="alt-height">3.91 mil</span>
+            </div>
+            <div class="param-controls">
+              <input type="range" id="slider-height" class="range-slider" />
+              <div class="input-with-unit compact">
+                <input type="text" inputmode="decimal" id="input-height" class="num-input" />
+                <span class="unit-tag unit-dynamic">mm</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Copper Thickness T -->
+          <div class="param-row">
+            <div class="param-head">
+              <label for="input-thickness" class="param-label">
+                <span class="sym">T</span> Chiều dày đồng (Copper)
+              </label>
+              <span class="secondary-unit mono" id="alt-thickness">1.38 mil (1 oz)</span>
+            </div>
+            <div class="param-controls">
+              <input type="range" id="slider-thickness" class="range-slider" />
+              <div class="input-with-unit compact">
+                <input type="text" inputmode="decimal" id="input-thickness" class="num-input" />
+                <span class="unit-tag unit-dynamic">mm</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Dielectric Constant Er -->
+          <div class="param-row">
+            <div class="param-head">
+              <label for="input-er" class="param-label">
+                <span class="sym">εᵣ</span> Hằng số điện môi (DK)
+              </label>
+              <span class="secondary-unit mono" id="alt-er">FR-4</span>
+            </div>
+            <div class="param-controls">
+              <input type="range" id="slider-er" class="range-slider" min="1.5" max="10.0" step="0.05" />
+              <div class="input-with-unit compact">
+                <input type="text" inputmode="decimal" id="input-er" class="num-input" />
+                <span class="unit-tag">Dk</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Solder Mask (Advanced Toggle) -->
+        <section class="card">
+          <div class="card-header">
+            <label class="toggle-label" for="toggle-mask">
+              <input type="checkbox" id="toggle-mask" class="toggle-input" />
+              <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+              <span class="card-title">Lớp phủ Solder Mask (Phủ xanh)</span>
+            </label>
+            <span class="badge mono" id="mask-delta-badge">Off</span>
+          </div>
+
+          <div class="mask-fields" id="mask-fields">
+            <div class="mask-grid">
+              <div class="field-group">
+                <label for="input-mask-er" class="field-label">εᵣ Solder Mask</label>
+                <div class="input-with-unit compact">
+                  <input type="text" inputmode="decimal" id="input-mask-er" class="num-input" />
+                  <span class="unit-tag">Dk</span>
+                </div>
+              </div>
+              <div class="field-group">
+                <label for="input-mask-thickness" class="field-label">Độ dày phủ tₛₘ</label>
+                <div class="input-with-unit compact">
+                  <input type="text" inputmode="decimal" id="input-mask-thickness" class="num-input" />
+                  <span class="unit-tag unit-dynamic">mm</span>
+                </div>
+              </div>
+            </div>
+            <p class="field-desc" id="mask-effect-note">
+              Bật để ước tính mức sụt giảm trở kháng do lớp phủ Solder Mask (εᵣ = 3.5, t = 0.02 mm).
+            </p>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Right Column: Results, SVG Cross-Section, Chart & DFM -->
+      <section class="viewport-panel" aria-label="Kết quả và trực quan hóa">
+        <!-- Primary Impedance Telemetry -->
+        <section class="telemetry-bar card">
+          <div class="primary-readout">
+            <div class="readout-eyebrow" id="primary-label">Trở kháng đặc trưng Z₀ (Single-Ended)</div>
+            <div class="primary-value-row">
+              <span class="primary-value mono" id="val-primary-z">50.74</span>
+              <span class="primary-unit">Ω</span>
+              <span class="tolerance-pill mono" id="target-diff-pill">+1.5% vs 50 Ω</span>
+            </div>
+            <div class="primary-sub mono" id="val-mask-comparison">
+              Bare: 50.74 Ω · W/H = 1.71
+            </div>
+          </div>
+
+          <div class="metrics-grid" id="metrics-grid">
+            <div class="metric-cell">
+              <span class="metric-name" id="lbl-m1">ε_eff</span>
+              <span class="metric-val mono" id="val-m1">3.134</span>
+            </div>
+            <div class="metric-cell">
+              <span class="metric-name" id="lbl-m2">Delay (ps/mm)</span>
+              <span class="metric-val mono" id="val-m2">5.91</span>
+            </div>
+            <div class="metric-cell">
+              <span class="metric-name" id="lbl-m3">Delay (ps/in)</span>
+              <span class="metric-val mono" id="val-m3">150.0</span>
+            </div>
+            <div class="metric-cell">
+              <span class="metric-name" id="lbl-m4">Phase Velocity</span>
+              <span class="metric-val mono" id="val-m4">56.5% c</span>
+            </div>
+            <div class="metric-cell" id="cell-m5">
+              <span class="metric-name" id="lbl-m5">Effective W_eff</span>
+              <span class="metric-val mono" id="val-m5">0.1957 mm</span>
+            </div>
+            <div class="metric-cell" id="cell-m6">
+              <span class="metric-name" id="lbl-m6">Coupling k</span>
+              <span class="metric-val mono" id="val-m6">—</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Interactive Cross-Section & Sensitivity Charts -->
+        <div class="visuals-grid">
+          <!-- Cross Section SVG -->
+          <section class="card visual-card">
+            <div class="card-header">
+              <h2 class="card-title">Mặt cắt ngang Microstrip (Cross-Section)</h2>
+              <span class="badge badge-muted mono" id="svg-aspect-badge">1:1 ASPECT</span>
+            </div>
+            <div class="svg-stage" id="svg-cross-section-container"></div>
+          </section>
+
+          <!-- Sensitivity Sweep Chart -->
+          <section class="card visual-card">
+            <div class="card-header">
+              <h2 class="card-title">Đồ thị độ nhạy trở kháng theo W (±50%)</h2>
+              <span class="badge badge-muted mono" id="sensitivity-badge">dZ/dW: -180 Ω/mm</span>
+            </div>
+            <div class="svg-stage" id="sweep-chart-container"></div>
+          </section>
+        </div>
+
+        <!-- DFM Diagnostics & Design Rule Preview -->
+        <section class="card dfm-card">
+          <div class="card-header">
+            <h2 class="card-title">Kiểm tra DFM (JLCPCB 4-Layer Rules)</h2>
+            <span class="badge" id="dfm-overall-badge">PASS</span>
+          </div>
+          <ul class="dfm-list" id="dfm-list" aria-live="polite"></ul>
+        </section>
+      </section>
+    </main>
+
+    <!-- Toast Notification -->
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
